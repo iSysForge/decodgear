@@ -10,14 +10,15 @@ Security:
   - Optional bearer token via DECODGROK_TOKEN env var
 """
 
+import json
 import os
 import threading
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Generator, List, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from .db import DB_PATH, init_db
@@ -202,6 +203,7 @@ def file_content(
 
 _reindex_lock = threading.Lock()
 _reindex_running = False
+_reindex_progress: Dict[str, Any] = {}
 
 
 @app.post("/api/reindex")
@@ -212,15 +214,22 @@ def reindex(
     """
     Trigger file indexing. Rejects concurrent calls with 409.
     incremental=True skips files whose SHA-256 hash hasn't changed.
+    Poll /api/reindex/status for live progress.
     """
-    global _reindex_running
+    global _reindex_running, _reindex_progress
     if not _reindex_lock.acquire(blocking=False):
         raise HTTPException(status_code=409, detail="Reindex already running — please wait.")
     _reindex_running = True
+    _reindex_progress = {}
     try:
         roots = [Path(p) for p in paths] if paths else _SRC_ROOTS
         idx = Indexer(root_dirs=roots, db_path=DB_PATH)
-        stats = idx.reindex(incremental=incremental)
+
+        def _on_progress(stats: Dict[str, Any]) -> None:
+            global _reindex_progress
+            _reindex_progress = stats
+
+        stats = idx.reindex(incremental=incremental, progress_callback=_on_progress)
         return {"status": "ok", "stats": stats}
     finally:
         _reindex_running = False
@@ -229,8 +238,110 @@ def reindex(
 
 @app.get("/api/reindex/status")
 def reindex_status():
-    """Returns whether a reindex is currently running."""
-    return {"running": _reindex_running}
+    """Returns current reindex progress (poll while running)."""
+    return {"running": _reindex_running, "progress": _reindex_progress}
+
+
+@app.get("/api/reindex/stream")
+def reindex_stream(
+    incremental: bool = True,
+    paths: Optional[List[str]] = None,
+):
+    """
+    Server-Sent Events stream of reindex progress.
+    Each event is a JSON stats snapshot. Final event has status=done.
+    """
+    global _reindex_running, _reindex_progress
+    if not _reindex_lock.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="Reindex already running — please wait.")
+    _reindex_running = True
+    _reindex_progress = {}
+
+    def _generate() -> Generator[str, None, None]:
+        global _reindex_running, _reindex_progress
+        try:
+            roots = [Path(p) for p in paths] if paths else _SRC_ROOTS
+            idx = Indexer(root_dirs=roots, db_path=DB_PATH)
+
+            def _on_progress(stats: Dict[str, Any]) -> None:
+                global _reindex_progress
+                _reindex_progress = stats
+                yield f"data: {json.dumps(stats)}\n\n"
+
+            # SSE requires synchronous generator — use a queue
+            import queue
+            q: queue.Queue = queue.Queue()
+
+            def _cb(stats):
+                q.put(dict(stats))
+
+            def _run():
+                result = idx.reindex(incremental=incremental, progress_callback=_cb)
+                q.put({"status": "done", **result})
+
+            t = threading.Thread(target=_run, daemon=True)
+            t.start()
+
+            while True:
+                item = q.get()
+                yield f"data: {json.dumps(item)}\n\n"
+                if item.get("status") == "done":
+                    break
+        finally:
+            _reindex_running = False
+            _reindex_lock.release()
+
+    return StreamingResponse(_generate(), media_type="text/event-stream")
+
+
+# ── Dependency graph ──────────────────────────────────────────────────────────
+
+@app.get("/api/deps")
+def dependency_graph(
+    lang: Optional[str] = Query(None),
+    limit: int = Query(200, le=1000),
+    db_path: Path = DB_PATH,
+):
+    """
+    Return a dependency graph as {nodes: [...], edges: [...]}.
+    Each node is a file path; each edge is {source, target, module}.
+    """
+    import sqlite3
+    conn = sqlite3.connect(str(db_path))
+    conn.row_factory = sqlite3.Row
+    sql = """
+        SELECT f.path as src_path, i.module, f2.path as tgt_path, f.language
+        FROM imports i
+        JOIN files f ON i.file_id = f.id
+        LEFT JOIN files f2 ON (
+            f2.path LIKE '%/' || REPLACE(i.module, '.', '/') || '.py'
+            OR f2.path LIKE '%/' || REPLACE(i.module, '.', '/') || '/__init__.py'
+        )
+        WHERE i.module != ''
+    """
+    params = []
+    if lang:
+        sql += " AND f.language = ?"
+        params.append(lang)
+    sql += " LIMIT ?"
+    params.append(limit)
+
+    rows = conn.execute(sql, params).fetchall()
+    conn.close()
+
+    nodes: Dict[str, Dict] = {}
+    edges: List[Dict] = []
+    for r in rows:
+        src = r["src_path"]
+        if src not in nodes:
+            nodes[src] = {"id": src, "language": r["language"]}
+        if r["tgt_path"]:
+            tgt = r["tgt_path"]
+            if tgt not in nodes:
+                nodes[tgt] = {"id": tgt, "language": "python"}
+            edges.append({"source": src, "target": tgt, "module": r["module"]})
+
+    return {"nodes": list(nodes.values()), "edges": edges}
 
 
 # ── Languages ─────────────────────────────────────────────────────────────────

@@ -32,6 +32,15 @@ EXTENSION_MAP: Dict[str, str] = {
     ".graphql": "graphql",
     ".gql":     "graphql",
     ".proto":   "proto",
+    # C / C++
+    ".c":       "c",
+    ".h":       "c",
+    ".cpp":     "cpp",
+    ".cc":      "cpp",
+    ".cxx":     "cpp",
+    ".hpp":     "cpp",
+    ".hxx":     "cpp",
+    ".hh":      "cpp",
     # Domain / simulation files
     ".data":    "domain",
     ".inc":     "domain",
@@ -78,6 +87,8 @@ def parse_file(path: Path, language: str) -> List[Dict[str, Any]]:
             from .javascript import parse
         elif language == "notebook":
             from .notebook import parse
+        elif language in ("c", "cpp"):
+            from .c import parse
         elif language in ("yaml", "json", "markdown", "graphql", "proto", "domain", "csv", "text"):
             from .generic import parse
         elif language in ("sql", "shell", "html", "css"):

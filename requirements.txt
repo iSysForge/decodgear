@@ -1,4 +1,4 @@
-# decodGear — Step 1 dependencies
+# decodGear — Step 1b dependencies
 
 # API server
 fastapi>=0.110.0
@@ -16,6 +16,8 @@ tree-sitter-sql>=0.3.0
 tree-sitter-html>=0.23.0
 tree-sitter-css>=0.23.0
 tree-sitter-markdown>=0.3.0
+tree-sitter-c>=0.23.4,<0.24.0
+tree-sitter-cpp>=0.23.3,<0.24.0
 
 # CLI pretty output
 rich>=13.0.0
