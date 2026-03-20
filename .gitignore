@@ -1,0 +1,43 @@
+# Index database (generated — rebuild with: python -m decodgear reindex)
+data/
+
+# Source code to index (user-provided, not part of the tool)
+src/
+docs/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+*.egg
+.eggs/
+dist/
+build/
+.venv/
+venv/
+env/
+.env/
+
+# IDE / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+Thumbs.db
+
+# Logs
+*.log
+/tmp/
+
+# Claude settings (local only)
+.claude/
+
+# Internal tools
+_dmtools/
+
+# Product design documents (internal)
+*.docx
+*.pdf

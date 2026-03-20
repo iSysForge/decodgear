@@ -1,0 +1,167 @@
+"""
+decodGear Indexer — file walker, parser dispatch, SQLite writer.
+
+Usage:
+    from decodgear.indexer import Indexer
+    idx = Indexer(root_dirs=[Path("src")])
+    stats = idx.reindex()
+"""
+
+import hashlib
+import sqlite3
+import time
+from pathlib import Path
+from typing import List, Dict, Any, Optional
+
+from .db import init_db, DB_PATH
+from .parsers import detect_language, parse_file, SKIP_DIRS
+
+
+class Indexer:
+    def __init__(
+        self,
+        root_dirs: Optional[List[Path]] = None,
+        db_path: Path = DB_PATH,
+        ignore_file: Optional[Path] = None,
+    ):
+        base = Path(__file__).parent.parent
+        self.root_dirs = root_dirs or [base / "src"]
+        self.db_path = db_path
+        self.ignore_patterns: List[str] = []
+
+        # Load .decodgearignore
+        ignore_path = ignore_file or (base / ".decodgearignore")
+        if ignore_path.exists():
+            for line in ignore_path.read_text().splitlines():
+                line = line.strip()
+                if line and not line.startswith("#"):
+                    self.ignore_patterns.append(line)
+
+    # ── Public API ────────────────────────────────────────────────────────────
+
+    def reindex(self, incremental: bool = True) -> Dict[str, Any]:
+        """Walk root_dirs, (re)index changed files. Returns stats dict."""
+        conn = init_db(self.db_path)
+        t0 = time.time()
+        stats = {"files_indexed": 0, "files_skipped": 0, "symbols_added": 0,
+                 "imports_added": 0, "errors": 0, "elapsed_s": 0.0}
+
+        for root in self.root_dirs:
+            if not root.exists():
+                continue
+            for path in self._walk(root):
+                language = detect_language(path)
+                if language is None:
+                    stats["files_skipped"] += 1
+                    continue
+
+                try:
+                    self._index_file(conn, path, language, incremental, stats)
+                except Exception as e:
+                    stats["errors"] += 1
+
+        conn.commit()
+        conn.close()
+        stats["elapsed_s"] = round(time.time() - t0, 2)
+        return stats
+
+    def remove_file(self, path: Path) -> None:
+        """Remove a single file from the index."""
+        conn = init_db(self.db_path)
+        conn.execute("DELETE FROM files WHERE path = ?", (str(path),))
+        conn.commit()
+        conn.close()
+
+    # ── Internals ─────────────────────────────────────────────────────────────
+
+    def _walk(self, root: Path):
+        for item in sorted(root.rglob("*")):
+            if item.is_dir():
+                continue
+            if any(part in SKIP_DIRS for part in item.parts):
+                continue
+            if self._is_ignored(item):
+                continue
+            yield item
+
+    def _is_ignored(self, path: Path) -> bool:
+        import fnmatch
+        path_str = str(path)
+        for pat in self.ignore_patterns:
+            if fnmatch.fnmatch(path_str, pat) or fnmatch.fnmatch(path.name, pat):
+                return True
+        return False
+
+    def _file_hash(self, path: Path) -> str:
+        try:
+            return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+        except OSError:
+            return ""
+
+    def _index_file(
+        self,
+        conn: sqlite3.Connection,
+        path: Path,
+        language: str,
+        incremental: bool,
+        stats: Dict,
+    ) -> None:
+        sha = self._file_hash(path)
+        path_str = str(path)
+
+        existing = conn.execute(
+            "SELECT id, sha256 FROM files WHERE path = ?", (path_str,)
+        ).fetchone()
+
+        if incremental and existing and existing["sha256"] == sha:
+            stats["files_skipped"] += 1
+            return
+
+        # Parse
+        results = parse_file(path, language)
+
+        try:
+            content = path.read_text(encoding="utf-8", errors="replace")
+            line_count = content.count("\n") + 1
+        except OSError:
+            line_count = 0
+
+        size_bytes = path.stat().st_size if path.exists() else 0
+
+        # Upsert file row
+        if existing:
+            conn.execute(
+                "UPDATE files SET language=?, size_bytes=?, line_count=?, sha256=?, indexed_at=datetime('now') WHERE id=?",
+                (language, size_bytes, line_count, sha, existing["id"]),
+            )
+            file_id = existing["id"]
+            conn.execute("DELETE FROM symbols WHERE file_id = ?", (file_id,))
+            conn.execute("DELETE FROM imports WHERE file_id = ?", (file_id,))
+        else:
+            cur = conn.execute(
+                "INSERT INTO files(path, language, size_bytes, line_count, sha256) VALUES (?,?,?,?,?)",
+                (path_str, language, size_bytes, line_count, sha),
+            )
+            file_id = cur.lastrowid
+
+        # Write symbols + imports
+        for batch in results:
+            symbols = batch.get("symbols", [])
+            imports = batch.get("imports", [])
+
+            conn.executemany(
+                "INSERT INTO symbols(file_id, name, kind, line_start, line_end, signature, language) VALUES (?,?,?,?,?,?,?)",
+                [(file_id, s["name"], s["kind"], s["line_start"], s.get("line_end", s["line_start"]),
+                  s.get("signature", ""), language) for s in symbols],
+            )
+            conn.executemany(
+                "INSERT INTO imports(file_id, module, alias, line) VALUES (?,?,?,?)",
+                [(file_id, i["module"], i.get("alias", ""), i.get("line", 0)) for i in imports],
+            )
+            stats["symbols_added"] += len(symbols)
+            stats["imports_added"] += len(imports)
+
+        stats["files_indexed"] += 1
+        # Commit every 100 files to avoid giant transactions
+        if stats["files_indexed"] % 100 == 0:
+            conn.commit()

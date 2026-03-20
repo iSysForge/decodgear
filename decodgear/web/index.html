@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>decodGear — Local Code Search</title>
+<style>
+  :root {
+    --bg: #0d1117; --bg2: #161b22; --bg3: #21262d;
+    --border: #30363d; --text: #e6edf3; --text-dim: #8b949e;
+    --blue: #58a6ff; --green: #3fb950; --orange: #f0883e;
+    --red: #f85149; --purple: #d2a8ff; --yellow: #e3b341;
+    --radius: 6px; --font-mono: 'SF Mono','Fira Code',monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; font-size: 14px; min-height: 100vh; }
+
+  /* ── Header ── */
+  header { background: var(--bg2); border-bottom: 1px solid var(--border); padding: 12px 24px; display: flex; align-items: center; gap: 16px; position: sticky; top: 0; z-index: 100; }
+  .logo { font-size: 18px; font-weight: 700; letter-spacing: -0.5px; }
+  .logo span { color: var(--blue); }
+  .badge { background: var(--bg3); border: 1px solid var(--border); border-radius: 20px; padding: 2px 10px; font-size: 11px; color: var(--text-dim); }
+  .header-stats { margin-left: auto; display: flex; gap: 16px; font-size: 12px; color: var(--text-dim); }
+  .stat-val { color: var(--text); font-weight: 600; }
+
+  /* ── Search bar ── */
+  .search-bar { background: var(--bg2); border-bottom: 1px solid var(--border); padding: 16px 24px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .search-input { flex: 1; min-width: 280px; background: var(--bg3); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 14px; color: var(--text); font-size: 15px; font-family: var(--font-mono); outline: none; transition: border-color .15s; }
+  .search-input:focus { border-color: var(--blue); }
+  .search-input::placeholder { color: var(--text-dim); }
+  select, .btn { background: var(--bg3); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 14px; color: var(--text); font-size: 13px; cursor: pointer; outline: none; }
+  select:focus, .btn:hover { border-color: var(--blue); }
+  .btn-primary { background: var(--blue); color: #0d1117; border-color: var(--blue); font-weight: 600; }
+  .btn-primary:hover { background: #79c0ff; }
+  .mode-tabs { display: flex; gap: 4px; }
+  .tab { padding: 6px 14px; border-radius: var(--radius); border: 1px solid var(--border); cursor: pointer; font-size: 12px; color: var(--text-dim); background: var(--bg3); transition: all .15s; }
+  .tab.active { background: var(--blue); color: #0d1117; border-color: var(--blue); font-weight: 600; }
+
+  /* ── Layout ── */
+  .layout { display: flex; height: calc(100vh - 120px); overflow: hidden; }
+  .sidebar { width: 220px; background: var(--bg2); border-right: 1px solid var(--border); padding: 16px 12px; overflow-y: auto; flex-shrink: 0; }
+  .sidebar h3 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; color: var(--text-dim); margin-bottom: 10px; }
+  .lang-item { display: flex; align-items: center; justify-content: space-between; padding: 5px 8px; border-radius: 4px; cursor: pointer; font-size: 12px; color: var(--text-dim); }
+  .lang-item:hover, .lang-item.active { background: var(--bg3); color: var(--text); }
+  .lang-count { background: var(--bg3); border-radius: 10px; padding: 1px 7px; font-size: 11px; }
+  .lang-item.active .lang-count { background: var(--blue); color: #0d1117; }
+
+  /* ── Main panel ── */
+  .main { flex: 1; overflow-y: auto; padding: 16px 24px; }
+  .result-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+  .result-count { font-size: 13px; color: var(--text-dim); }
+  .note { font-size: 11px; color: var(--text-dim); padding: 6px 10px; background: rgba(88,166,255,.06); border: 1px solid rgba(88,166,255,.15); border-radius: var(--radius); margin-bottom: 12px; }
+
+  /* ── Result cards ── */
+  .result-card { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 10px; overflow: hidden; transition: border-color .15s; }
+  .result-card:hover { border-color: var(--blue); }
+  .result-card-header { display: flex; align-items: center; gap: 8px; padding: 10px 14px; cursor: pointer; }
+  .file-path { font-family: var(--font-mono); font-size: 12px; color: var(--blue); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .line-badge { font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); white-space: nowrap; }
+  .lang-badge { font-size: 10px; padding: 2px 7px; border-radius: 10px; font-weight: 600; text-transform: uppercase; white-space: nowrap; }
+  .result-snippet { padding: 8px 14px 12px; border-top: 1px solid var(--border); }
+  .result-snippet pre { font-family: var(--font-mono); font-size: 12px; color: var(--text-dim); white-space: pre-wrap; word-break: break-all; line-height: 1.5; }
+  mark { background: rgba(88,166,255,.25); color: var(--text); border-radius: 2px; }
+
+  /* ── Symbol cards ── */
+  .sym-card { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 10px; padding: 12px 16px; }
+  .sym-name { font-family: var(--font-mono); font-size: 14px; font-weight: 600; color: var(--green); }
+  .sym-kind { font-size: 11px; color: var(--purple); margin-left: 8px; }
+  .sym-file { font-size: 11px; color: var(--text-dim); margin-top: 4px; font-family: var(--font-mono); }
+  .sym-sig { font-size: 12px; color: var(--text-dim); margin-top: 6px; font-family: var(--font-mono); white-space: pre-wrap; }
+
+  /* ── Loading / empty ── */
+  .empty { text-align: center; padding: 60px 20px; color: var(--text-dim); }
+  .spinner { display: inline-block; width: 20px; height: 20px; border: 2px solid var(--border); border-top-color: var(--blue); border-radius: 50%; animation: spin .7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── File viewer panel ── */
+  .viewer { position: fixed; right: 0; top: 0; width: 55%; height: 100vh; background: var(--bg2); border-left: 1px solid var(--border); display: none; flex-direction: column; z-index: 200; }
+  .viewer.open { display: flex; }
+  .viewer-header { padding: 12px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 10px; }
+  .viewer-path { font-family: var(--font-mono); font-size: 12px; color: var(--blue); flex: 1; }
+  .viewer-close { cursor: pointer; color: var(--text-dim); font-size: 18px; line-height: 1; }
+  .viewer-close:hover { color: var(--text); }
+  .viewer-body { flex: 1; overflow-y: auto; padding: 16px; }
+  .viewer-body pre { font-family: var(--font-mono); font-size: 12px; line-height: 1.6; color: var(--text); white-space: pre; tab-size: 4; }
+
+  /* ── Lang colours ── */
+  .badge-python     { background: #1d4e6b; color: #4fc3f7; }
+  .badge-typescript { background: #0d3a4f; color: #29b6f6; }
+  .badge-tsx        { background: #0d3a4f; color: #26c6da; }
+  .badge-javascript { background: #4e3a00; color: #fdd835; }
+  .badge-sql        { background: #2a1a4f; color: #ce93d8; }
+  .badge-shell      { background: #1b3a1b; color: #66bb6a; }
+  .badge-html       { background: #4e1a00; color: #ff7043; }
+  .badge-css        { background: #00234e; color: #42a5f5; }
+  .badge-yaml       { background: #2e2000; color: #ffca28; }
+  .badge-json       { background: #2e2000; color: #ffca28; }
+  .badge-markdown   { background: #1a2e3a; color: #80cbc4; }
+  .badge-notebook   { background: #2e1a00; color: #ffa726; }
+  .badge-graphql    { background: #2a0033; color: #e040fb; }
+  .badge-proto      { background: #003322; color: #4db6ac; }
+  .badge-domain     { background: #1a1a2e; color: #9fa8da; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">decod<span>Gear</span></div>
+  <div class="badge">v0.1 · Step 1</div>
+  <div class="header-stats" id="hStats">
+    <span>Files: <span class="stat-val" id="sFiles">—</span></span>
+    <span>Symbols: <span class="stat-val" id="sSymbols">—</span></span>
+    <span>Imports: <span class="stat-val" id="sImports">—</span></span>
+  </div>
+</header>
+
+<div class="search-bar">
+  <div class="mode-tabs">
+    <div class="tab active" data-mode="text" onclick="setMode('text')">Full-text</div>
+    <div class="tab" data-mode="symbol" onclick="setMode('symbol')">Symbol</div>
+  </div>
+  <input class="search-input" id="qInput" placeholder="Search code..." autocomplete="off" spellcheck="false"/>
+  <select id="langSel">
+    <option value="">All languages</option>
+    <option value="python">Python</option>
+    <option value="typescript">TypeScript</option>
+    <option value="tsx">TSX</option>
+    <option value="javascript">JavaScript</option>
+    <option value="sql">SQL</option>
+    <option value="shell">Shell</option>
+    <option value="html">HTML</option>
+    <option value="css">CSS</option>
+    <option value="yaml">YAML</option>
+    <option value="json">JSON</option>
+    <option value="markdown">Markdown</option>
+    <option value="notebook">Notebook</option>
+    <option value="graphql">GraphQL</option>
+    <option value="proto">Protobuf</option>
+    <option value="domain">Domain</option>
+  </select>
+  <button class="btn btn-primary" onclick="doSearch()">Search</button>
+  <button class="btn" onclick="triggerReindex()" title="Reindex source files">↻ Reindex</button>
+</div>
+
+<div class="layout">
+  <div class="sidebar">
+    <h3>Languages</h3>
+    <div id="langList"><div class="lang-item" style="color:var(--text-dim)">Loading…</div></div>
+  </div>
+  <div class="main">
+    <div id="noteArea"></div>
+    <div class="result-header">
+      <div class="result-count" id="resCount"></div>
+    </div>
+    <div id="results"><div class="empty">Enter a query to search your codebase.</div></div>
+  </div>
+</div>
+
+<!-- File viewer -->
+<div class="viewer" id="viewer">
+  <div class="viewer-header">
+    <div class="viewer-path" id="viewerPath"></div>
+    <div class="viewer-close" onclick="closeViewer()">✕</div>
+  </div>
+  <div class="viewer-body"><pre id="viewerContent"></pre></div>
+</div>
+
+<script>
+const API = '';
+let _mode = 'text';
+let _activeLang = '';
+
+function setMode(m) {
+  _mode = m;
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.mode === m));
+  document.getElementById('qInput').placeholder = m === 'symbol' ? 'Symbol name (function, class, type…)' : 'Search code…';
+}
+
+// ── Stats ────────────────────────────────────────────────────────────────────
+async function loadStats() {
+  try {
+    const s = await fetch(`${API}/api/stats`).then(r => r.json());
+    document.getElementById('sFiles').textContent = s.files.toLocaleString();
+    document.getElementById('sSymbols').textContent = s.symbols.toLocaleString();
+    document.getElementById('sImports').textContent = s.imports.toLocaleString();
+    renderLangList(s.languages || {});
+  } catch(e) { console.warn('stats error', e); }
+}
+
+function renderLangList(langs) {
+  const el = document.getElementById('langList');
+  const sorted = Object.entries(langs).sort((a,b) => b[1]-a[1]);
+  el.innerHTML = ['<div class="lang-item" data-lang="" onclick="filterLang(this,\'\')"><span>All</span><span class="lang-count">'+Object.values(langs).reduce((a,b)=>a+b,0)+'</span></div>',
+    ...sorted.map(([l,c]) => `<div class="lang-item" data-lang="${l}" onclick="filterLang(this,'${l}')"><span>${l}</span><span class="lang-count">${c}</span></div>`)
+  ].join('');
+  // restore active
+  document.querySelectorAll('.lang-item').forEach(el => el.classList.toggle('active', el.dataset.lang === _activeLang));
+}
+
+function filterLang(el, lang) {
+  _activeLang = lang;
+  document.getElementById('langSel').value = lang;
+  document.querySelectorAll('.lang-item').forEach(e => e.classList.remove('active'));
+  el.classList.add('active');
+  if (document.getElementById('qInput').value) doSearch();
+}
+
+// ── Search ───────────────────────────────────────────────────────────────────
+async function doSearch() {
+  const q = document.getElementById('qInput').value.trim();
+  if (!q) return;
+  const lang = document.getElementById('langSel').value || _activeLang;
+  setLoading();
+  try {
+    if (_mode === 'symbol') {
+      await searchSymbol(q, lang);
+    } else {
+      await searchText(q, lang);
+    }
+  } catch(e) {
+    document.getElementById('results').innerHTML = `<div class="empty">Error: ${e.message}</div>`;
+  }
+}
+
+async function searchText(q, lang) {
+  const params = new URLSearchParams({q, limit: 200});
+  if (lang) params.set('lang', lang);
+  const data = await fetch(`${API}/api/search?${params}`).then(r => r.json());
+  showNote('Full-text search runs on the live filesystem. Results may differ from the index if files were edited since last reindex.');
+  document.getElementById('resCount').textContent = `${data.count} result(s)`;
+  if (!data.results.length) {
+    document.getElementById('results').innerHTML = `<div class="empty">No results for <strong>${esc(q)}</strong></div>`;
+    return;
+  }
+  document.getElementById('results').innerHTML = data.results.map(r => resultCard(r, q)).join('');
+}
+
+async function searchSymbol(name, lang) {
+  const params = new URLSearchParams({limit: 100});
+  if (lang) params.set('lang', lang);
+  const data = await fetch(`${API}/api/symbol/${encodeURIComponent(name)}?${params}`).then(r => r.json());
+  showNote('Syntactic search — decorators and dynamic dispatch not resolved.');
+  const total = (data.definitions||[]).length;
+  document.getElementById('resCount').textContent = `${total} definition(s) · ${data.usages_count} usage(s)`;
+  if (!total) {
+    document.getElementById('results').innerHTML = `<div class="empty">Symbol <strong>${esc(name)}</strong> not found in index</div>`;
+    return;
+  }
+  const cards = data.definitions.map(d => symCard(d)).join('');
+  const usagesHtml = data.usages.slice(0,20).map(u => resultCard(u, name)).join('');
+  document.getElementById('results').innerHTML = `
+    <div style="font-size:12px;color:var(--text-dim);margin-bottom:10px">DEFINITIONS</div>
+    ${cards}
+    ${data.usages.length ? `<div style="font-size:12px;color:var(--text-dim);margin:16px 0 10px">USAGES (syntactic)</div>${usagesHtml}` : ''}
+  `;
+}
+
+// ── Reindex ───────────────────────────────────────────────────────────────────
+async function triggerReindex() {
+  const btn = document.querySelector('[onclick="triggerReindex()"]');
+  btn.textContent = '↻ Indexing…'; btn.disabled = true;
+  try {
+    const r = await fetch(`${API}/api/reindex`, {method:'POST'}).then(r=>r.json());
+    const s = r.stats;
+    btn.textContent = `✓ ${s.files_indexed} files, ${s.symbols_added} symbols`;
+    await loadStats();
+    setTimeout(()=>{btn.textContent='↻ Reindex';btn.disabled=false;}, 3000);
+  } catch(e) {
+    btn.textContent='↻ Reindex'; btn.disabled=false;
+  }
+}
+
+// ── File viewer ───────────────────────────────────────────────────────────────
+async function openFile(path, line) {
+  try {
+    const data = await fetch(`${API}/api/file?path=${encodeURIComponent(path)}`).then(r=>r.json());
+    document.getElementById('viewerPath').textContent = path;
+    const lines = (data.content||'').split('\n');
+    const numbered = lines.map((l,i) => {
+      const ln = String(i+1).padStart(5);
+      const cls = (i+1) === line ? ' style="background:rgba(88,166,255,.15)"' : '';
+      return `<span${cls}>${ln}  ${esc(l)}</span>`;
+    }).join('\n');
+    document.getElementById('viewerContent').innerHTML = numbered;
+    document.getElementById('viewer').classList.add('open');
+    // scroll to line
+    setTimeout(()=>{
+      const pre = document.getElementById('viewerContent');
+      const spans = pre.querySelectorAll('span');
+      if (line && spans[line-1]) spans[line-1].scrollIntoView({block:'center'});
+    }, 50);
+  } catch(e) { alert('Cannot open file: ' + e.message); }
+}
+
+function closeViewer() { document.getElementById('viewer').classList.remove('open'); }
+
+// ── Render helpers ────────────────────────────────────────────────────────────
+function resultCard(r, q) {
+  const highlight = r.text.replace(new RegExp(esc(q),'gi'), m=>`<mark>${esc(m)}</mark>`);
+  return `
+  <div class="result-card">
+    <div class="result-card-header" onclick="openFile('${esc(r.file)}',${r.line})">
+      <div class="file-path">${esc(r.file)}</div>
+      <div class="line-badge">:${r.line}</div>
+      <div class="lang-badge badge-${r.language||'text'}">${r.language||''}</div>
+    </div>
+    <div class="result-snippet"><pre>${highlight}</pre></div>
+  </div>`;
+}
+
+function symCard(d) {
+  return `
+  <div class="sym-card" onclick="openFile('${esc(d.path)}',${d.line_start})" style="cursor:pointer">
+    <span class="sym-name">${esc(d.name)}</span><span class="sym-kind">${esc(d.kind)}</span>
+    <div class="sym-file">${esc(d.path)} :${d.line_start}</div>
+    ${d.signature ? `<div class="sym-sig">${esc(d.signature)}</div>` : ''}
+  </div>`;
+}
+
+function showNote(msg) {
+  document.getElementById('noteArea').innerHTML = `<div class="note">ℹ ${esc(msg)}</div>`;
+}
+
+function setLoading() {
+  document.getElementById('results').innerHTML = '<div class="empty"><div class="spinner"></div></div>';
+  document.getElementById('resCount').textContent = '';
+  document.getElementById('noteArea').innerHTML = '';
+}
+
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ── Keyboard ──────────────────────────────────────────────────────────────────
+document.getElementById('qInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') doSearch();
+  if (e.key === 'Escape') closeViewer();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeViewer(); });
+
+loadStats();
+</script>
+</body>
+</html>

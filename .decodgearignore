@@ -1,0 +1,63 @@
+# decodGrok ignore file — patterns matched against filename and full path
+
+# ── Git internals (belt-and-suspenders alongside SKIP_DIRS) ──────────────────
+*.sample
+*.pack
+*.idx
+*.rev
+COMMIT_EDITMSG
+FETCH_HEAD
+ORIG_HEAD
+packed-refs
+
+# ── Dependency lock files (large, generated, not useful to search) ────────────
+package-lock.json
+yarn.lock
+poetry.lock
+Pipfile.lock
+*.lock
+
+# ── Python compiled / cache ───────────────────────────────────────────────────
+*.pyc
+*.pyo
+*.pyd
+*.egg-info
+*.egg
+
+# ── C/C++ compiled artifacts ──────────────────────────────────────────────────
+*.o
+*.a
+*.so
+*.dylib
+*.dll
+*.exe
+*.obj
+
+# ── Binary / media assets (filename indexed, content skipped) ─────────────────
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.ico
+*.woff
+*.woff2
+*.ttf
+*.eot
+*.pdf
+*.zip
+*.tar
+*.gz
+*.bz2
+*.7z
+
+# ── Generated / minified files ────────────────────────────────────────────────
+*.min.js
+*.min.css
+*.map
+*.d.ts.map
+
+# ── IDE / OS junk ─────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
