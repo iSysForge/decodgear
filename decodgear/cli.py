@@ -28,10 +28,24 @@ _SRC_ROOTS = [_BASE / "src"]
 
 def cmd_reindex(args):
     from .indexer import Indexer
-    console.print("[bold blue]decodGear[/] — reindexing...", end=" ")
+    console.print("[bold blue]decodGear[/] — reindexing...")
     idx = Indexer(root_dirs=_SRC_ROOTS)
-    stats = idx.reindex(incremental=not args.full)
-    console.print("[green]done[/]")
+
+    last_report = [0]
+
+    def _progress(stats):
+        total = stats["files_indexed"] + stats["files_skipped"]
+        if total - last_report[0] >= 100:
+            last_report[0] = total
+            console.print(
+                f"  [dim]{total} files seen · "
+                f"{stats['files_indexed']} indexed · "
+                f"{stats['symbols_added']} symbols · "
+                f"{stats['elapsed_s']}s[/]"
+            )
+
+    stats = idx.reindex(incremental=not args.full, progress_callback=_progress)
+    console.print("[green]✓ Done[/]")
     table = Table(show_header=False, box=None)
     for k, v in stats.items():
         table.add_row(f"  {k}", f"[cyan]{v}[/]")
@@ -150,10 +164,12 @@ def cmd_serve(args):
 
 
 def main():
+    from . import __version__
     parser = argparse.ArgumentParser(
         prog="decodgear",
         description="decodGear — Intelligent Local Code Search",
     )
+    parser.add_argument("--version", action="version", version=f"decodGear {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     # reindex

@@ -106,7 +106,7 @@
 
 <header>
   <div class="logo">decod<span>Gear</span></div>
-  <div class="badge">v0.1 · Step 1</div>
+  <div class="badge">v0.2 · Step 1b</div>
   <div class="header-stats" id="hStats">
     <span>Files: <span class="stat-val" id="sFiles">—</span></span>
     <span>Symbols: <span class="stat-val" id="sSymbols">—</span></span>
@@ -255,18 +255,30 @@ async function searchSymbol(name, lang) {
   `;
 }
 
-// ── Reindex ───────────────────────────────────────────────────────────────────
+// ── Reindex with live progress ────────────────────────────────────────────────
 async function triggerReindex() {
   const btn = document.querySelector('[onclick="triggerReindex()"]');
   btn.textContent = '↻ Indexing…'; btn.disabled = true;
   try {
-    const r = await fetch(`${API}/api/reindex`, {method:'POST'}).then(r=>r.json());
-    const s = r.stats;
-    btn.textContent = `✓ ${s.files_indexed} files, ${s.symbols_added} symbols`;
-    await loadStats();
-    setTimeout(()=>{btn.textContent='↻ Reindex';btn.disabled=false;}, 3000);
+    const es = new EventSource(`${API}/api/reindex/stream?incremental=true`);
+    es.onmessage = (e) => {
+      const s = JSON.parse(e.data);
+      if (s.status === 'done') {
+        es.close();
+        btn.textContent = `✓ ${s.files_indexed} files, ${s.symbols_added} symbols`;
+        loadStats();
+        setTimeout(() => { btn.textContent = '↻ Reindex'; btn.disabled = false; }, 3000);
+      } else {
+        const total = (s.files_indexed || 0) + (s.files_skipped || 0);
+        btn.textContent = `↻ ${total} files…`;
+      }
+    };
+    es.onerror = () => {
+      es.close();
+      btn.textContent = '↻ Reindex'; btn.disabled = false;
+    };
   } catch(e) {
-    btn.textContent='↻ Reindex'; btn.disabled=false;
+    btn.textContent = '↻ Reindex'; btn.disabled = false;
   }
 }
 

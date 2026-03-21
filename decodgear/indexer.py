@@ -39,8 +39,15 @@ class Indexer:
 
     # ── Public API ────────────────────────────────────────────────────────────
 
-    def reindex(self, incremental: bool = True) -> Dict[str, Any]:
-        """Walk root_dirs, (re)index changed files. Returns stats dict."""
+    def reindex(
+        self,
+        incremental: bool = True,
+        progress_callback=None,
+    ) -> Dict[str, Any]:
+        """
+        Walk root_dirs, (re)index changed files. Returns stats dict.
+        progress_callback(stats) is called every 50 files if provided.
+        """
         conn = init_db(self.db_path)
         t0 = time.time()
         stats = {"files_indexed": 0, "files_skipped": 0, "symbols_added": 0,
@@ -57,8 +64,13 @@ class Indexer:
 
                 try:
                     self._index_file(conn, path, language, incremental, stats)
-                except Exception as e:
+                except Exception:
                     stats["errors"] += 1
+
+                total = stats["files_indexed"] + stats["files_skipped"]
+                if progress_callback and total % 50 == 0:
+                    stats["elapsed_s"] = round(time.time() - t0, 2)
+                    progress_callback(dict(stats))
 
         conn.commit()
         conn.close()
