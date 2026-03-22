@@ -3,13 +3,14 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-<title>decodGear — Local Code Search</title>
+<title>decodGear — Local Code &amp; Document Search</title>
 <style>
   :root {
     --bg: #0d1117; --bg2: #161b22; --bg3: #21262d;
     --border: #30363d; --text: #e6edf3; --text-dim: #8b949e;
     --blue: #58a6ff; --green: #3fb950; --orange: #f0883e;
     --red: #f85149; --purple: #d2a8ff; --yellow: #e3b341;
+    --teal: #39d353;
     --radius: 6px; --font-mono: 'SF Mono','Fira Code',monospace;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -35,15 +36,20 @@
   .mode-tabs { display: flex; gap: 4px; }
   .tab { padding: 6px 14px; border-radius: var(--radius); border: 1px solid var(--border); cursor: pointer; font-size: 12px; color: var(--text-dim); background: var(--bg3); transition: all .15s; }
   .tab.active { background: var(--blue); color: #0d1117; border-color: var(--blue); font-weight: 600; }
+  .tab[data-mode="docs"].active { background: var(--teal); border-color: var(--teal); }
 
   /* ── Layout ── */
   .layout { display: flex; height: calc(100vh - 120px); overflow: hidden; }
   .sidebar { width: 220px; background: var(--bg2); border-right: 1px solid var(--border); padding: 16px 12px; overflow-y: auto; flex-shrink: 0; }
   .sidebar h3 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; color: var(--text-dim); margin-bottom: 10px; }
+  .sidebar-section { margin-top: 20px; }
   .lang-item { display: flex; align-items: center; justify-content: space-between; padding: 5px 8px; border-radius: 4px; cursor: pointer; font-size: 12px; color: var(--text-dim); }
   .lang-item:hover, .lang-item.active { background: var(--bg3); color: var(--text); }
   .lang-count { background: var(--bg3); border-radius: 10px; padding: 1px 7px; font-size: 11px; }
   .lang-item.active .lang-count { background: var(--blue); color: #0d1117; }
+  .doc-item { display: flex; align-items: center; justify-content: space-between; padding: 5px 8px; border-radius: 4px; cursor: pointer; font-size: 12px; color: var(--text-dim); }
+  .doc-item:hover, .doc-item.active { background: var(--bg3); color: var(--text); }
+  .doc-item.active .lang-count { background: var(--teal); color: #0d1117; }
 
   /* ── Main panel ── */
   .main { flex: 1; overflow-y: auto; padding: 16px 24px; }
@@ -51,7 +57,7 @@
   .result-count { font-size: 13px; color: var(--text-dim); }
   .note { font-size: 11px; color: var(--text-dim); padding: 6px 10px; background: rgba(88,166,255,.06); border: 1px solid rgba(88,166,255,.15); border-radius: var(--radius); margin-bottom: 12px; }
 
-  /* ── Result cards ── */
+  /* ── Result cards (code) ── */
   .result-card { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 10px; overflow: hidden; transition: border-color .15s; }
   .result-card:hover { border-color: var(--blue); }
   .result-card-header { display: flex; align-items: center; gap: 8px; padding: 10px 14px; cursor: pointer; }
@@ -61,6 +67,22 @@
   .result-snippet { padding: 8px 14px 12px; border-top: 1px solid var(--border); }
   .result-snippet pre { font-family: var(--font-mono); font-size: 12px; color: var(--text-dim); white-space: pre-wrap; word-break: break-all; line-height: 1.5; }
   mark { background: rgba(88,166,255,.25); color: var(--text); border-radius: 2px; }
+
+  /* ── Doc result cards ── */
+  .doc-card { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 10px; overflow: hidden; transition: border-color .15s; }
+  .doc-card:hover { border-color: var(--teal); }
+  .doc-card-header { display: flex; align-items: center; gap: 8px; padding: 10px 14px; }
+  .doc-title { font-size: 13px; font-weight: 600; color: var(--teal); flex: 1; }
+  .doc-section { font-size: 11px; color: var(--text-dim); }
+  .doc-meta { display: flex; align-items: center; gap: 8px; padding: 0 14px 4px; }
+  .doc-file { font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .doc-page { font-size: 11px; color: var(--text-dim); }
+  .fmt-badge { font-size: 10px; padding: 2px 7px; border-radius: 10px; font-weight: 600; text-transform: uppercase; white-space: nowrap; }
+  .fmt-pdf   { background: #4e0a0a; color: #ff7043; }
+  .fmt-docx  { background: #0d2e4f; color: #42a5f5; }
+  .fmt-html  { background: #4e2200; color: #ffa726; }
+  .fmt-text  { background: #1a2e1a; color: #66bb6a; }
+  .doc-body { padding: 8px 14px 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-dim); line-height: 1.6; }
 
   /* ── Symbol cards ── */
   .sym-card { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 10px; padding: 12px 16px; }
@@ -100,26 +122,29 @@
   .badge-graphql    { background: #2a0033; color: #e040fb; }
   .badge-proto      { background: #003322; color: #4db6ac; }
   .badge-domain     { background: #1a1a2e; color: #9fa8da; }
+  .badge-c          { background: #1a2e1a; color: #a5d6a7; }
+  .badge-cpp        { background: #1a1a2e; color: #b39ddb; }
 </style>
 </head>
 <body>
 
 <header>
   <div class="logo">decod<span>Gear</span></div>
-  <div class="badge">v0.2 · Step 1b</div>
+  <div class="badge">v0.3 · Step 2</div>
   <div class="header-stats" id="hStats">
     <span>Files: <span class="stat-val" id="sFiles">—</span></span>
     <span>Symbols: <span class="stat-val" id="sSymbols">—</span></span>
-    <span>Imports: <span class="stat-val" id="sImports">—</span></span>
+    <span>Docs: <span class="stat-val" id="sChunks">—</span> chunks</span>
   </div>
 </header>
 
 <div class="search-bar">
   <div class="mode-tabs">
-    <div class="tab active" data-mode="text" onclick="setMode('text')">Full-text</div>
-    <div class="tab" data-mode="symbol" onclick="setMode('symbol')">Symbol</div>
+    <div class="tab active" data-mode="text"   onclick="setMode('text')">Full-text</div>
+    <div class="tab"        data-mode="symbol" onclick="setMode('symbol')">Symbol</div>
+    <div class="tab"        data-mode="docs"   onclick="setMode('docs')">Docs</div>
   </div>
-  <input class="search-input" id="qInput" placeholder="Search code..." autocomplete="off" spellcheck="false"/>
+  <input class="search-input" id="qInput" placeholder="Search code…" autocomplete="off" spellcheck="false"/>
   <select id="langSel">
     <option value="">All languages</option>
     <option value="python">Python</option>
@@ -137,22 +162,35 @@
     <option value="graphql">GraphQL</option>
     <option value="proto">Protobuf</option>
     <option value="domain">Domain</option>
+    <option value="c">C</option>
+    <option value="cpp">C++</option>
+  </select>
+  <select id="fmtSel" style="display:none">
+    <option value="">All formats</option>
+    <option value="pdf">PDF</option>
+    <option value="docx">Word</option>
+    <option value="html">HTML</option>
+    <option value="text">Text</option>
   </select>
   <button class="btn btn-primary" onclick="doSearch()">Search</button>
-  <button class="btn" onclick="triggerReindex()" title="Reindex source files">↻ Reindex</button>
+  <button class="btn" id="reindexBtn" onclick="triggerReindex()" title="Reindex source files and documents">↻ Reindex</button>
 </div>
 
 <div class="layout">
   <div class="sidebar">
-    <h3>Languages</h3>
+    <h3>Code</h3>
     <div id="langList"><div class="lang-item" style="color:var(--text-dim)">Loading…</div></div>
+    <div class="sidebar-section">
+      <h3>Documents</h3>
+      <div id="docList"><div class="doc-item" style="color:var(--text-dim)">—</div></div>
+    </div>
   </div>
   <div class="main">
     <div id="noteArea"></div>
     <div class="result-header">
       <div class="result-count" id="resCount"></div>
     </div>
-    <div id="results"><div class="empty">Enter a query to search your codebase.</div></div>
+    <div id="results"><div class="empty">Enter a query to search your codebase and documents.</div></div>
   </div>
 </div>
 
@@ -169,32 +207,58 @@
 const API = '';
 let _mode = 'text';
 let _activeLang = '';
+let _activeFmt = '';
+
+const DOC_FORMATS = new Set(['pdf','docx','html','text']);
 
 function setMode(m) {
   _mode = m;
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.mode === m));
-  document.getElementById('qInput').placeholder = m === 'symbol' ? 'Symbol name (function, class, type…)' : 'Search code…';
+  const isDocs = m === 'docs';
+  document.getElementById('langSel').style.display = isDocs ? 'none' : '';
+  document.getElementById('fmtSel').style.display  = isDocs ? ''     : 'none';
+  document.getElementById('qInput').placeholder =
+    m === 'symbol' ? 'Symbol name (function, class, type…)' :
+    m === 'docs'   ? 'Search documents (PDF, Word, HTML, text)…' :
+                     'Search code…';
 }
 
 // ── Stats ────────────────────────────────────────────────────────────────────
 async function loadStats() {
   try {
     const s = await fetch(`${API}/api/stats`).then(r => r.json());
-    document.getElementById('sFiles').textContent = s.files.toLocaleString();
+    document.getElementById('sFiles').textContent   = s.files.toLocaleString();
     document.getElementById('sSymbols').textContent = s.symbols.toLocaleString();
-    document.getElementById('sImports').textContent = s.imports.toLocaleString();
-    renderLangList(s.languages || {});
+    document.getElementById('sChunks').textContent  = (s.chunks || 0).toLocaleString();
+    const langs = s.languages || {};
+    const codeLangs = Object.fromEntries(Object.entries(langs).filter(([l]) => !DOC_FORMATS.has(l)));
+    const docLangs  = Object.fromEntries(Object.entries(langs).filter(([l]) =>  DOC_FORMATS.has(l)));
+    renderLangList(codeLangs);
+    renderDocList(docLangs);
   } catch(e) { console.warn('stats error', e); }
 }
 
 function renderLangList(langs) {
   const el = document.getElementById('langList');
   const sorted = Object.entries(langs).sort((a,b) => b[1]-a[1]);
-  el.innerHTML = ['<div class="lang-item" data-lang="" onclick="filterLang(this,\'\')"><span>All</span><span class="lang-count">'+Object.values(langs).reduce((a,b)=>a+b,0)+'</span></div>',
+  const total = Object.values(langs).reduce((a,b)=>a+b,0);
+  el.innerHTML = [
+    `<div class="lang-item" data-lang="" onclick="filterLang(this,'')"><span>All</span><span class="lang-count">${total}</span></div>`,
     ...sorted.map(([l,c]) => `<div class="lang-item" data-lang="${l}" onclick="filterLang(this,'${l}')"><span>${l}</span><span class="lang-count">${c}</span></div>`)
   ].join('');
-  // restore active
   document.querySelectorAll('.lang-item').forEach(el => el.classList.toggle('active', el.dataset.lang === _activeLang));
+}
+
+function renderDocList(langs) {
+  const el = document.getElementById('docList');
+  const sorted = Object.entries(langs).sort((a,b) => b[1]-a[1]);
+  if (!sorted.length) { el.innerHTML = '<div class="doc-item" style="color:var(--text-dim)">No docs indexed yet</div>'; return; }
+  const total = Object.values(langs).reduce((a,b)=>a+b,0);
+  el.innerHTML = [
+    `<div class="doc-item" data-fmt="" onclick="filterFmt(this,'')"><span>All</span><span class="lang-count">${total}</span></div>`,
+    ...sorted.map(([l,c]) => `<div class="doc-item" data-fmt="${l}" onclick="filterFmt(this,'${l}')"><span>${l.toUpperCase()}</span><span class="lang-count">${c}</span></div>`)
+  ].join('');
+  document.querySelectorAll('.doc-item').forEach(el => el.classList.toggle('active', el.dataset.fmt === _activeFmt));
 }
 
 function filterLang(el, lang) {
@@ -202,23 +266,35 @@ function filterLang(el, lang) {
   document.getElementById('langSel').value = lang;
   document.querySelectorAll('.lang-item').forEach(e => e.classList.remove('active'));
   el.classList.add('active');
-  if (document.getElementById('qInput').value) doSearch();
+  if (_mode !== 'docs' && document.getElementById('qInput').value) doSearch();
+}
+
+function filterFmt(el, fmt) {
+  _activeFmt = fmt;
+  document.getElementById('fmtSel').value = fmt;
+  document.querySelectorAll('.doc-item').forEach(e => e.classList.remove('active'));
+  el.classList.add('active');
+  if (_mode === 'docs' && document.getElementById('qInput').value) doSearch();
 }
 
 // ── Search ───────────────────────────────────────────────────────────────────
 async function doSearch() {
   const q = document.getElementById('qInput').value.trim();
   if (!q) return;
-  const lang = document.getElementById('langSel').value || _activeLang;
   setLoading();
   try {
-    if (_mode === 'symbol') {
+    if (_mode === 'docs') {
+      const fmt = document.getElementById('fmtSel').value || _activeFmt;
+      await searchDocs(q, fmt);
+    } else if (_mode === 'symbol') {
+      const lang = document.getElementById('langSel').value || _activeLang;
       await searchSymbol(q, lang);
     } else {
+      const lang = document.getElementById('langSel').value || _activeLang;
       await searchText(q, lang);
     }
   } catch(e) {
-    document.getElementById('results').innerHTML = `<div class="empty">Error: ${e.message}</div>`;
+    document.getElementById('results').innerHTML = `<div class="empty">Error: ${esc(e.message)}</div>`;
   }
 }
 
@@ -255,9 +331,22 @@ async function searchSymbol(name, lang) {
   `;
 }
 
+async function searchDocs(q, fmt) {
+  const params = new URLSearchParams({q, limit: 100});
+  if (fmt) params.set('fmt', fmt);
+  const data = await fetch(`${API}/api/docs/search?${params}`).then(r => r.json());
+  showNote('Document search queries the SQLite index. Reindex after adding or updating documents.');
+  document.getElementById('resCount').textContent = `${data.count} chunk(s) matched`;
+  if (!data.results.length) {
+    document.getElementById('results').innerHTML = `<div class="empty">No document results for <strong>${esc(q)}</strong><br><span style="font-size:12px">Add documents to the <code>docs/</code> folder and reindex.</span></div>`;
+    return;
+  }
+  document.getElementById('results').innerHTML = data.results.map(r => docCard(r, q)).join('');
+}
+
 // ── Reindex with live progress ────────────────────────────────────────────────
 async function triggerReindex() {
-  const btn = document.querySelector('[onclick="triggerReindex()"]');
+  const btn = document.getElementById('reindexBtn');
   btn.textContent = '↻ Indexing…'; btn.disabled = true;
   try {
     const es = new EventSource(`${API}/api/reindex/stream?incremental=true`);
@@ -265,18 +354,15 @@ async function triggerReindex() {
       const s = JSON.parse(e.data);
       if (s.status === 'done') {
         es.close();
-        btn.textContent = `✓ ${s.files_indexed} files, ${s.symbols_added} symbols`;
+        btn.textContent = `✓ ${s.files_indexed} files, ${s.symbols_added} symbols, ${s.chunks_added||0} doc chunks`;
         loadStats();
-        setTimeout(() => { btn.textContent = '↻ Reindex'; btn.disabled = false; }, 3000);
+        setTimeout(() => { btn.textContent = '↻ Reindex'; btn.disabled = false; }, 4000);
       } else {
         const total = (s.files_indexed || 0) + (s.files_skipped || 0);
         btn.textContent = `↻ ${total} files…`;
       }
     };
-    es.onerror = () => {
-      es.close();
-      btn.textContent = '↻ Reindex'; btn.disabled = false;
-    };
+    es.onerror = () => { es.close(); btn.textContent = '↻ Reindex'; btn.disabled = false; };
   } catch(e) {
     btn.textContent = '↻ Reindex'; btn.disabled = false;
   }
@@ -295,7 +381,6 @@ async function openFile(path, line) {
     }).join('\n');
     document.getElementById('viewerContent').innerHTML = numbered;
     document.getElementById('viewer').classList.add('open');
-    // scroll to line
     setTimeout(()=>{
       const pre = document.getElementById('viewerContent');
       const spans = pre.querySelectorAll('span');
@@ -308,7 +393,8 @@ function closeViewer() { document.getElementById('viewer').classList.remove('ope
 
 // ── Render helpers ────────────────────────────────────────────────────────────
 function resultCard(r, q) {
-  const highlight = r.text.replace(new RegExp(esc(q),'gi'), m=>`<mark>${esc(m)}</mark>`);
+  let snippet = esc(r.text);
+  try { snippet = esc(r.text).replace(new RegExp(esc(q).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'gi'), m=>`<mark>${m}</mark>`); } catch(_){}
   return `
   <div class="result-card">
     <div class="result-card-header" onclick="openFile('${esc(r.file)}',${r.line})">
@@ -316,7 +402,25 @@ function resultCard(r, q) {
       <div class="line-badge">:${r.line}</div>
       <div class="lang-badge badge-${r.language||'text'}">${r.language||''}</div>
     </div>
-    <div class="result-snippet"><pre>${highlight}</pre></div>
+    <div class="result-snippet"><pre>${snippet}</pre></div>
+  </div>`;
+}
+
+function docCard(r, q) {
+  let body = esc(r.body || '').slice(0, 400);
+  try { body = body.replace(new RegExp(esc(q).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'gi'), m=>`<mark>${m}</mark>`); } catch(_){}
+  const pageStr = r.page > 0 ? ` · p.${r.page}` : '';
+  return `
+  <div class="doc-card">
+    <div class="doc-card-header">
+      <div class="doc-title">${esc(r.title || r.section || 'Untitled')}</div>
+      <div class="fmt-badge fmt-${r.fmt||'text'}">${(r.fmt||'').toUpperCase()}</div>
+    </div>
+    <div class="doc-meta">
+      <div class="doc-file">${esc(r.file)}</div>
+      <div class="doc-page">${pageStr}</div>
+    </div>
+    <div class="doc-body">${body}${(r.body||'').length > 400 ? '…' : ''}</div>
   </div>`;
 }
 

@@ -31,6 +31,7 @@ from .searcher import (
     get_stats,
     list_files,
     search_text,
+    search_docs,
     DEFAULT_LIMIT,
 )
 
@@ -53,6 +54,7 @@ app.add_middleware(
 
 _BASE = Path(__file__).parent.parent
 _SRC_ROOTS = [_BASE / "src"]
+_DOC_ROOTS = [_BASE / "docs"]
 _WEB_DIR = Path(__file__).parent / "web"
 
 # Optional bearer token auth
@@ -223,7 +225,7 @@ def reindex(
     _reindex_progress = {}
     try:
         roots = [Path(p) for p in paths] if paths else _SRC_ROOTS
-        idx = Indexer(root_dirs=roots, db_path=DB_PATH)
+        idx = Indexer(root_dirs=roots, doc_dirs=_DOC_ROOTS, db_path=DB_PATH)
 
         def _on_progress(stats: Dict[str, Any]) -> None:
             global _reindex_progress
@@ -261,7 +263,7 @@ def reindex_stream(
         global _reindex_running, _reindex_progress
         try:
             roots = [Path(p) for p in paths] if paths else _SRC_ROOTS
-            idx = Indexer(root_dirs=roots, db_path=DB_PATH)
+            idx = Indexer(root_dirs=roots, doc_dirs=_DOC_ROOTS, db_path=DB_PATH)
 
             def _on_progress(stats: Dict[str, Any]) -> None:
                 global _reindex_progress
@@ -342,6 +344,35 @@ def dependency_graph(
             edges.append({"source": src, "target": tgt, "module": r["module"]})
 
     return {"nodes": list(nodes.values()), "edges": edges}
+
+
+# ── Document search ───────────────────────────────────────────────────────────
+
+@app.get("/api/docs/search")
+def docs_search(
+    q: str = Query(..., description="Search query (substring match in title or body)"),
+    fmt: Optional[str] = Query(None, description="Filter by format: pdf | docx | html | text"),
+    limit: int = Query(DEFAULT_LIMIT, le=1000),
+):
+    """
+    Search across indexed document chunks (PDF, Word, HTML, plain text).
+    Results come from the SQLite index — reindex required after doc changes.
+    """
+    results = search_docs(q, db_path=DB_PATH, fmt=fmt, limit=limit)
+    return {"query": q, "count": len(results), "results": results}
+
+
+@app.get("/api/docs/files")
+def docs_files(
+    fmt: Optional[str] = Query(None, description="Filter by format: pdf | docx | html | text"),
+    limit: int = Query(2000, le=10000),
+):
+    """List all indexed document files."""
+    doc_formats = {"pdf", "docx", "html", "text"}
+    results = list_files(language=fmt, db_path=DB_PATH, limit=limit)
+    if not fmt:
+        results = [r for r in results if r["language"] in doc_formats]
+    return {"files": results}
 
 
 # ── Languages ─────────────────────────────────────────────────────────────────

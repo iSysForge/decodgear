@@ -242,20 +242,51 @@ def list_files(
     return [dict(r) for r in rows]
 
 
+def search_docs(
+    query: str,
+    db_path: Path = DB_PATH,
+    fmt: Optional[str] = None,
+    limit: int = DEFAULT_LIMIT,
+) -> List[Dict[str, Any]]:
+    """
+    Full-text search across document chunks (PDF, Word, HTML, text).
+    Each result: {file, fmt, title, section, page, body, chunk_index}
+    """
+    conn = get_connection(db_path)
+    sql = """
+        SELECT f.path, f.language AS fmt,
+               c.title, c.section, c.page, c.body, c.chunk_index
+        FROM chunks c JOIN files f ON c.file_id = f.id
+        WHERE (c.body LIKE ? OR c.title LIKE ?)
+    """
+    pattern = f"%{query}%"
+    params: List[Any] = [pattern, pattern]
+    if fmt:
+        sql += " AND f.language = ?"
+        params.append(fmt)
+    sql += " ORDER BY f.path, c.chunk_index LIMIT ?"
+    params.append(limit)
+    rows = conn.execute(sql, params).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
 def get_stats(db_path: Path = DB_PATH) -> Dict[str, Any]:
     """Return index statistics."""
     conn = get_connection(db_path)
-    file_count = conn.execute("SELECT COUNT(*) FROM files").fetchone()[0]
+    file_count   = conn.execute("SELECT COUNT(*) FROM files").fetchone()[0]
     symbol_count = conn.execute("SELECT COUNT(*) FROM symbols").fetchone()[0]
     import_count = conn.execute("SELECT COUNT(*) FROM imports").fetchone()[0]
+    chunk_count  = conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
     langs = conn.execute(
         "SELECT language, COUNT(*) as cnt FROM files GROUP BY language ORDER BY cnt DESC"
     ).fetchall()
     conn.close()
     return {
-        "files": file_count,
-        "symbols": symbol_count,
-        "imports": import_count,
+        "files":     file_count,
+        "symbols":   symbol_count,
+        "imports":   import_count,
+        "chunks":    chunk_count,
         "languages": {r["language"]: r["cnt"] for r in langs},
     }
 
