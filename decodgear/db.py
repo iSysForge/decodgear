@@ -46,6 +46,18 @@ CREATE TABLE IF NOT EXISTS imports (
     line        INTEGER NOT NULL DEFAULT 0
 );
 
+-- Document chunks (Step 2): paragraphs/sections from PDF, Word, HTML, text
+CREATE TABLE IF NOT EXISTS chunks (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    file_id     INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    title       TEXT    NOT NULL DEFAULT '',
+    body        TEXT    NOT NULL DEFAULT '',
+    page        INTEGER NOT NULL DEFAULT 0,
+    section     TEXT    NOT NULL DEFAULT '',
+    chunk_index INTEGER NOT NULL DEFAULT 0,
+    indexed_at  TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE INDEX IF NOT EXISTS idx_symbols_name     ON symbols(name);
 CREATE INDEX IF NOT EXISTS idx_symbols_file     ON symbols(file_id);
 CREATE INDEX IF NOT EXISTS idx_symbols_kind     ON symbols(kind);
@@ -54,9 +66,29 @@ CREATE INDEX IF NOT EXISTS idx_imports_module   ON imports(module);
 CREATE INDEX IF NOT EXISTS idx_imports_file     ON imports(file_id);
 CREATE INDEX IF NOT EXISTS idx_files_language   ON files(language);
 CREATE INDEX IF NOT EXISTS idx_files_path       ON files(path);
+CREATE INDEX IF NOT EXISTS idx_chunks_file      ON chunks(file_id);
+CREATE INDEX IF NOT EXISTS idx_chunks_title     ON chunks(title);
 """
 
-CURRENT_VERSION = 1
+CURRENT_VERSION = 2
+
+# Applied incrementally on existing databases
+MIGRATIONS = {
+    2: """
+    CREATE TABLE IF NOT EXISTS chunks (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        file_id     INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+        title       TEXT    NOT NULL DEFAULT '',
+        body        TEXT    NOT NULL DEFAULT '',
+        page        INTEGER NOT NULL DEFAULT 0,
+        section     TEXT    NOT NULL DEFAULT '',
+        chunk_index INTEGER NOT NULL DEFAULT 0,
+        indexed_at  TEXT    NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_chunks_file  ON chunks(file_id);
+    CREATE INDEX IF NOT EXISTS idx_chunks_title ON chunks(title);
+    """,
+}
 
 
 def get_connection(db_path: Path = DB_PATH) -> sqlite3.Connection:
@@ -67,11 +99,23 @@ def get_connection(db_path: Path = DB_PATH) -> sqlite3.Connection:
 
 
 def init_db(db_path: Path = DB_PATH) -> sqlite3.Connection:
-    """Create schema and return an open connection."""
+    """Create schema, run pending migrations, return an open connection."""
     conn = get_connection(db_path)
     conn.executescript(SCHEMA)
-    row = conn.execute("SELECT version FROM schema_version ORDER BY version DESC LIMIT 1").fetchone()
-    if row is None:
+
+    row = conn.execute(
+        "SELECT MAX(version) AS v FROM schema_version"
+    ).fetchone()
+    current = row["v"] if row and row["v"] else 0
+
+    if current == 0:
         conn.execute("INSERT INTO schema_version(version) VALUES (?)", (CURRENT_VERSION,))
         conn.commit()
+    else:
+        for ver in sorted(MIGRATIONS):
+            if ver > current:
+                conn.executescript(MIGRATIONS[ver])
+                conn.execute("INSERT INTO schema_version(version) VALUES (?)", (ver,))
+                conn.commit()
+
     return conn
